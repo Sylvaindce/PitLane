@@ -43,11 +43,59 @@ build-tools `34.0.0` (`ANDROID_HOME` ou `local.properties`).
 
 ```sh
 ./gradlew assembleDebug testDebugUnitTest lintDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Sans SDK Android configuré, la compilation échoue : renseigner `sdk.dir` dans
 `local.properties` ou la variable `ANDROID_HOME`.
+
+### Installer sur la montre par ADB (USB)
+
+Prérequis : `adb` (`brew install --cask android-platform-tools` sur macOS), un
+câble ou un socle USB de données, et le débogage ADB activé sur la montre
+(Paramètres → À propos → taper sur le numéro de build 7 fois, puis Options pour
+les développeurs → Débogage ADB).
+
+```sh
+adb devices                        # autoriser l'ordinateur sur la montre si demandé
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Pour désinstaller une ancienne version ou l'ancienne application :
+
+```sh
+adb uninstall com.wearobd
+adb uninstall com.pitlane
+```
+
+### Installer par ADB via Bluetooth
+
+ADB ne passe pas directement par Bluetooth : le téléphone associé à la montre
+sert de relais. Prérequis : l'application **Android Wear** (compagnon) sur le
+téléphone, le débogage USB activé sur le téléphone, et sur la montre
+Options pour les développeurs → **Débogage ADB** + **Débogage via Bluetooth**.
+Dans l'application Android Wear du téléphone, activer aussi **Débogage via
+Bluetooth** (Paramètres avancés).
+
+Connecter le téléphone à l'ordinateur en USB, puis :
+
+```sh
+adb devices                        # le téléphone doit apparaître
+adb forward tcp:4444 localabstract:/adb-hub
+adb connect localhost:4444
+adb devices                        # la montre apparaît comme localhost:4444
+adb -s localhost:4444 install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+En cas d'échec (`unauthorized` ou `offline`) : `adb kill-server`, réactiver le
+débogage Bluetooth sur la montre et le téléphone, puis refaire `adb forward` et
+`adb connect`. Cette méthode dépend de l'ancienne application Android Wear et
+peut varier selon la montre ; le câble USB reste plus fiable.
+
+Pour désinstaller via Bluetooth :
+
+```sh
+adb -s localhost:4444 uninstall com.wearobd
+```
 
 ## Vie privée
 

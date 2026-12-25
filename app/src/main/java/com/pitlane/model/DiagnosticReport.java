@@ -1,0 +1,24 @@
+package com.pitlane.model;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Result of a Mode 03 + PID 0101 diagnostic read. */
+public final class DiagnosticReport {
+    public final boolean milKnown;
+    public final boolean milOn;
+    public final int codeCount;
+    public final List<String> codes;
+    /** {@code null} when the vehicle did not answer PID 0101. */
+    public final MonitorStatus monitors;
+
+    public DiagnosticReport(boolean milKnown, boolean milOn, int codeCount,
+                            List<String> codes, MonitorStatus monitors) {
+        this.milKnown = milKnown;
+        this.milOn = milOn;
+        this.codeCount = codeCount;
+        this.codes = Collections.unmodifiableList(new ArrayList<>(codes));
+        this.monitors = monitors;
+    }
+}

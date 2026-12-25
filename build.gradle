@@ -1,0 +1,5 @@
+// Project-level build file.
+// PitLane - Wear OS 1.x OBD-II dashboard for ELM327 adapters.
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}

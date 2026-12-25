@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">PitLane</string>
+
+    <string name="unit_kmh">km/h</string>
+    <string name="unit_mph">mph</string>
+    <string name="status_live">EN DIRECT</string>
+    <string name="status_stale">SIGNAL PERDU</string>
+    <string name="status_demo">DÉMO</string>
+
+    <string name="page_title_rpm">Régime et vitesse</string>
+    <string name="page_title_engine">Moteur</string>
+    <string name="cd_page_rpm">Page 1 sur 2 : régime moteur et vitesse.</string>
+    <string name="cd_page_engine">Page 2 sur 2 : températures eau, air et huile, charge, papillon, batterie et débit d\'air.</string>
+    <string name="cd_dashboard_hint">Touchez pour le menu, balayez pour changer de page.</string>
+
+    <string name="panel_status_initial">Connectez votre ELM327 Bluetooth.</string>
+    <string name="panel_saved_ready">Adaptateur prêt : %1$s</string>
+    <string name="panel_title_error">Connexion impossible</string>
+    <string name="error_generic">Connexion impossible. Vérifiez l\'adaptateur.</string>
+    <string name="btn_connect">Connecter</string>
+    <string name="btn_retry">Réessayer</string>
+    <string name="btn_cancel">Annuler</string>
+    <string name="btn_change_short">Changer</string>
+    <string name="btn_demo">Mode démo</string>
+    <string name="btn_back">Retour</string>
+    <string name="btn_search">Rechercher</string>
+    <string name="btn_stop">Arrêter</string>
+    <string name="btn_enable_bt">Activer Bluetooth</string>
+    <string name="btn_authorize">Autoriser</string>
+    <string name="btn_read_again">Relire</string>
+    <string name="btn_clear">Effacer</string>
+
+    <string name="title_devices">Adaptateur</string>
+    <string name="title_diagnostics">Diagnostic</string>
+    <string name="status_bt_off">Bluetooth désactivé.</string>
+    <string name="status_bt_unavailable">Bluetooth indisponible.</string>
+    <string name="status_bt_permission">Autorisation Bluetooth requise.</string>
+    <string name="status_scan_permission">Autorisation de recherche requise.</string>
+    <string name="status_location_permission">Localisation requise pour rechercher.</string>
+    <string name="status_location_off">Activez la localisation pour rechercher.</string>
+    <string name="status_searching">Recherche…</string>
+    <string name="status_search_finished">Recherche terminée. Touchez votre ELM327.</string>
+    <string name="status_no_devices">Aucun appareil. Vérifiez que l\'ELM327 est allumé.</string>
+    <string name="status_pair_hint">Associez l\'ELM327 à la montre, puis touchez-le ici.</string>
+    <string name="status_pick_hint">Touchez votre ELM327 pour vous connecter.</string>
+    <string name="status_bonding">Association de %1$s… (code 1234 ou 0000)</string>
+    <string name="status_bond_failed">Association impossible. Utilisez les réglages Bluetooth de la montre.</string>
+    <string name="status_bond_cancelled">Association annulée ou refusée.</string>
+    <string name="status_scan_failed">Recherche impossible.</string>
+    <string name="device_bonded">Associé · %1$s</string>
+    <string name="device_unbonded">Non associé — toucher pour associer</string>
+
+    <string name="menu_title">PitLane</string>
+    <string name="menu_diagnostics">Diagnostics</string>
+    <string name="menu_change_adapter">Changer d\'adaptateur</string>
+    <string name="menu_units_kmh">Unités : km/h</string>
+    <string name="menu_units_mph">Unités : mph</string>
+    <string name="menu_demo_start">Mode démo</string>
+    <string name="menu_demo_stop">Quitter le démo</string>
+    <string name="menu_disconnect">Déconnecter</string>
+    <string name="demo_unavailable">Indisponible en mode démo.</string>
+
+    <string name="diag_loading">Lecture des codes…</string>
+    <string name="diag_clearing">Effacement…</string>
+    <string name="diag_mil_on">Contrôle moteur : ALLUMÉ</string>
+    <string name="diag_mil_off">Contrôle moteur : éteint</string>
+    <string name="diag_mil_unknown">Contrôle moteur : inconnu</string>
+    <string name="diag_codes_count">Codes mémorisés : %1$d</string>
+    <string name="diag_no_codes">Aucun code mémorisé.</string>
+    <string name="diag_monitors">Moniteurs prêts : %1$d/%2$d</string>
+    <string name="diag_monitors_none">Moniteurs : non disponibles</string>
+    <string name="diag_not_ready">Non prêts : %1$s</string>
+    <string name="diag_clear_confirm_title">Effacer les codes ?</string>
+    <string name="diag_clear_confirm_msg">Les codes mémorisés et les moniteurs seront réinitialisés. Cela ne répare pas la panne.</string>
+    <string name="diag_clear_yes">Effacer</string>
+    <string name="diag_not_connected">Non connecté.</string>
+</resources>

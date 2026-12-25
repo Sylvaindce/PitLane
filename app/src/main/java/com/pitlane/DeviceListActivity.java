@@ -10,6 +10,8 @@ import android.content.IntentFilter;
 import android.location.LocationManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.view.View;
 import android.view.ViewGroup;
@@ -22,41 +24,72 @@ import android.widget.TextView;
 import com.pitlane.obd.ObdSession;
 import com.pitlane.ui.WearUi;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Lists paired ELM327 adapters and discovers new ones; a tap connects directly. */
+/** Lists paired/classic and BLE ELM327 adapters, discovers new ones; a tap connects directly. */
 public class DeviceListActivity extends Activity {
     private static final int REQ_SCAN = 1;
     private static final int REQ_CONNECT = 2;
     private static final int REQ_ENABLE = 3;
+    private static final long SCAN_TIMEOUT_MS = 12000L;
 
     private BluetoothAdapter adapter;
     private final Map<String, DeviceRow> rows = new LinkedHashMap<>();
     private DeviceAdapter deviceAdapter;
     private TextView statusView;
     private Button actionButton;
-    private boolean scanning;
+    private boolean classicScanning;
+    private boolean leScanning;
     private boolean receiverRegistered;
     private boolean startScanAfterConnect;
     private boolean startScanAfterEnable;
     private String statusOverride;
     private String pendingBondAddress;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private final Runnable scanTimeout = new Runnable() {
+        @Override
+        public void run() {
+            if (!isScanning()) {
+                return;
+            }
+            cancelDiscovery();
+            statusOverride = getString(rows.isEmpty()
+                    ? R.string.status_no_devices : R.string.status_search_finished);
+            updateUi();
+        }
+    };
+
+    private final BluetoothAdapter.LeScanCallback leScanCallback =
+            new BluetoothAdapter.LeScanCallback() {
+                @Override
+                public void onLeScan(BluetoothDevice device, int rssi, byte[] scanRecord) {
+                    runOnUiThread(() -> onLeDeviceFound(device, scanRecord));
+                }
+            };
+
+    private boolean isScanning() {
+        return classicScanning || leScanning;
+    }
 
     private final BroadcastReceiver receiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
             if (BluetoothAdapter.ACTION_DISCOVERY_STARTED.equals(action)) {
-                scanning = true;
+                classicScanning = true;
                 updateUi();
             } else if (BluetoothAdapter.ACTION_DISCOVERY_FINISHED.equals(action)) {
-                scanning = false;
-                statusOverride = getString(rows.isEmpty()
-                        ? R.string.status_no_devices : R.string.status_search_finished);
+                classicScanning = false;
+                if (!leScanning) {
+                    statusOverride = getString(rows.isEmpty()
+                            ? R.string.status_no_devices : R.string.status_search_finished);
+                }
                 updateUi();
             } else if (BluetoothDevice.ACTION_FOUND.equals(action)) {
                 onDeviceFound(intent);
@@ -66,10 +99,12 @@ public class DeviceListActivity extends Activity {
                 int state = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR);
                 if (state == BluetoothAdapter.STATE_ON) {
                     statusOverride = null;
-                    scanning = false;
+                    classicScanning = false;
+                    leScanning = false;
                     refreshBonded();
                 } else if (state == BluetoothAdapter.STATE_OFF || state == BluetoothAdapter.STATE_TURNING_OFF) {
-                    scanning = false;
+                    classicScanning = false;
+                    leScanning = false;
                     statusOverride = null;
                 }
                 updateUi();
@@ -126,10 +161,11 @@ public class DeviceListActivity extends Activity {
 
     @Override
     protected void onStop() {
-        if (adapter != null && BluetoothPermissions.hasScan(this)) {
+        if (adapter != null) {
             cancelDiscovery();
         }
-        scanning = false;
+        classicScanning = false;
+        leScanning = false;
         if (receiverRegistered) {
             unregisterReceiver(receiver);
             receiverRegistered = false;
@@ -191,9 +227,8 @@ public class DeviceListActivity extends Activity {
             requestPermissionsCompat(BluetoothPermissions.neededForConnect(), REQ_CONNECT);
             return;
         }
-        if (scanning) {
+        if (isScanning()) {
             cancelDiscovery();
-            scanning = false;
             statusOverride = null;
             updateUi();
             return;
@@ -239,16 +274,25 @@ public class DeviceListActivity extends Activity {
             updateUi();
             return;
         }
+        cancelDiscovery();
+        boolean classicStarted = false;
+        boolean leStarted = false;
         try {
-            if (adapter.isDiscovering()) {
-                adapter.cancelDiscovery();
-            }
-            scanning = adapter.startDiscovery();
+            classicStarted = adapter.startDiscovery();
         } catch (SecurityException e) {
-            scanning = false;
+            classicStarted = false;
         }
-        if (scanning) {
+        try {
+            leStarted = adapter.startLeScan(leScanCallback);
+        } catch (SecurityException e) {
+            leStarted = false;
+        }
+        classicScanning = classicStarted;
+        leScanning = leStarted;
+        if (isScanning()) {
             statusOverride = null;
+            handler.removeCallbacks(scanTimeout);
+            handler.postDelayed(scanTimeout, SCAN_TIMEOUT_MS);
         } else {
             statusOverride = getString(R.string.status_scan_failed);
         }
@@ -279,7 +323,12 @@ public class DeviceListActivity extends Activity {
             updateUi();
             return;
         }
-        if (bondState == BluetoothDevice.BOND_BONDED) {
+        boolean directBle = row.ble;
+        try {
+            directBle |= device.getType() == BluetoothDevice.DEVICE_TYPE_LE;
+        } catch (SecurityException ignored) {
+        }
+        if (bondState == BluetoothDevice.BOND_BONDED || (directBle && bondState != BluetoothDevice.BOND_BONDING)) {
             cancelDiscovery();
             connectTo(device);
         } else if (bondState == BluetoothDevice.BOND_BONDING) {
@@ -288,7 +337,6 @@ public class DeviceListActivity extends Activity {
             updateUi();
         } else {
             cancelDiscovery();
-            scanning = false;
             pendingBondAddress = row.address;
             statusOverride = getString(R.string.status_bonding, row.name);
             boolean started = false;
@@ -327,7 +375,7 @@ public class DeviceListActivity extends Activity {
         }
         DeviceRow row = rows.get(address);
         if (row == null) {
-            rows.put(address, new DeviceRow(address, name, bonded));
+            rows.put(address, new DeviceRow(address, name, bonded, false));
         } else {
             row.name = name;
             row.bonded = bonded;
@@ -335,6 +383,68 @@ public class DeviceListActivity extends Activity {
         statusOverride = null;
         sortAndNotify();
         updateUi();
+    }
+
+    private void onLeDeviceFound(BluetoothDevice device, byte[] scanRecord) {
+        if (device == null) {
+            return;
+        }
+        String address;
+        String name;
+        boolean bonded;
+        try {
+            address = device.getAddress();
+            name = device.getName();
+            bonded = device.getBondState() == BluetoothDevice.BOND_BONDED;
+        } catch (SecurityException e) {
+            return;
+        }
+        if (address == null) {
+            return;
+        }
+        if (name == null || name.trim().isEmpty()) {
+            name = scanRecordName(scanRecord);
+        }
+        if (name == null || name.trim().isEmpty()) {
+            return;
+        }
+        DeviceRow row = rows.get(address);
+        if (row == null) {
+            rows.put(address, new DeviceRow(address, name, bonded, true));
+        } else {
+            boolean changed = row.bonded != bonded || !row.ble;
+            if (!row.bonded && !name.equals(row.name)) {
+                row.name = name;
+                changed = true;
+            }
+            row.bonded = bonded;
+            row.ble = true;
+            if (!changed) {
+                return;
+            }
+        }
+        statusOverride = null;
+        sortAndNotify();
+        updateUi();
+    }
+
+    static String scanRecordName(byte[] scanRecord) {
+        if (scanRecord == null) {
+            return null;
+        }
+        int i = 0;
+        while (i < scanRecord.length) {
+            int length = scanRecord[i] & 0xFF;
+            if (length == 0 || i + length >= scanRecord.length) {
+                break;
+            }
+            int type = scanRecord[i + 1] & 0xFF;
+            if (type == 0x09 || type == 0x08) {
+                return new String(scanRecord, i + 2, length - 1, StandardCharsets.UTF_8).trim();
+            }
+            i += length + 1;
+        }
+        return null;
     }
 
     private void onBondStateChanged(Intent intent) {
@@ -413,7 +523,8 @@ public class DeviceListActivity extends Activity {
             return;
         }
         if (name == null || name.trim().isEmpty()) {
-            name = address;
+            DeviceRow row = rows.get(address);
+            name = row == null ? address : row.name;
         }
         cancelDiscovery();
         getSharedPreferences("pitlane", MODE_PRIVATE).edit()
@@ -446,7 +557,7 @@ public class DeviceListActivity extends Activity {
                     }
                     DeviceRow row = rows.get(address);
                     if (row == null) {
-                        rows.put(address, new DeviceRow(address, name, true));
+                        rows.put(address, new DeviceRow(address, name, true, false));
                     } else {
                         row.name = name;
                         row.bonded = true;
@@ -473,6 +584,7 @@ public class DeviceListActivity extends Activity {
     }
 
     private void cancelDiscovery() {
+        handler.removeCallbacks(scanTimeout);
         if (adapter == null) {
             return;
         }
@@ -482,6 +594,14 @@ public class DeviceListActivity extends Activity {
             }
         } catch (SecurityException ignored) {
         }
+        if (leScanning) {
+            try {
+                adapter.stopLeScan(leScanCallback);
+            } catch (SecurityException ignored) {
+            }
+        }
+        classicScanning = false;
+        leScanning = false;
     }
 
     private boolean isLocationEnabled() {
@@ -522,7 +642,7 @@ public class DeviceListActivity extends Activity {
             if (!enabled) {
                 status = getString(R.string.status_bt_off);
                 actionText = getString(R.string.btn_enable_bt);
-            } else if (scanning) {
+            } else if (isScanning()) {
                 status = getString(R.string.status_searching);
                 actionText = getString(R.string.btn_stop);
             } else {
@@ -544,11 +664,13 @@ public class DeviceListActivity extends Activity {
         final String address;
         String name;
         boolean bonded;
+        boolean ble;
 
-        DeviceRow(String address, String name, boolean bonded) {
+        DeviceRow(String address, String name, boolean bonded, boolean ble) {
             this.address = address;
             this.name = name;
             this.bonded = bonded;
+            this.ble = ble;
         }
     }
 
@@ -570,6 +692,9 @@ public class DeviceListActivity extends Activity {
                 name.setText(row.name);
                 if (row.bonded) {
                     detail.setText(getString(R.string.device_bonded, row.address));
+                    detail.setTextColor(getResources().getColor(R.color.accent));
+                } else if (row.ble) {
+                    detail.setText(R.string.device_ble);
                     detail.setTextColor(getResources().getColor(R.color.accent));
                 } else {
                     detail.setText(R.string.device_unbonded);

@@ -1,22 +1,26 @@
 # PitLane
 
 Application autonome pour montre Android Wear 1.x (API 20 minimum) qui se connecte
-directement, en Bluetooth Classic (SPP), à un adaptateur ELM327 et affiche les
-paramètres moteur en direct. Interface en français, sans application téléphone
-compagnon, sans AndroidX/Play Services et sans permission Internet.
+directement, en Bluetooth Classic (SPP) ou en Bluetooth Low Energy (BLE), à un
+adaptateur ELM327 et affiche les paramètres moteur en direct. Interface en
+français, sans application téléphone compagnon, sans AndroidX/Play Services et
+sans permission Internet.
 
 ## Fonctionnalités
 
 - Tableau de bord pleine page, adapté aux écrans ronds et carrés :
   - page 1 : jauge de régime (0–8000 tr/min, zone rouge configurable) + vitesse (km/h ou mph) ;
-  - page 2 : liquide de refroidissement, air admis, charge, papillon, tension
-    batterie, débit d'air (MAF) et huile moteur (PID 015C, si le véhicule le
-    prend en charge, sinon `--`) ;
-  - page 3 : pression d'admission (MAP), avance, corrections de mélange courtes
-    et longues, niveau de carburant (si pris en charge, sinon `--`) ;
-  - page 4 : trajet en cours (distance, carburant consommé, consommation moyenne
-    et durée), réinitialisable depuis le menu ;
-  - balayer horizontalement pour changer de page.
+  - pages suivantes : valeurs sélectionnées dans le menu « Personnaliser
+    l'affichage » parmi liquide de refroidissement, air admis, charge, papillon,
+    tension batterie, débit d'air (MAF), huile moteur (PID 015C), pression
+    d'admission (MAP), avance, corrections de mélange courtes et longues et
+    niveau de carburant (les PID non pris en charge affichent `--`). Par défaut :
+    7 tuiles moteur puis 5 tuiles capteurs, réparties automatiquement par pages
+    de 7 maximum ;
+  - page trajet optionnelle : distance, carburant consommé, consommation moyenne
+    et durée, réinitialisable depuis le menu ;
+  - balayer horizontalement pour changer de page ; les pages et tuiles choisies
+    sont mémorisées dans les préférences.
 - Unités commutables depuis le menu : km/h + °C (ou mph + °F, psi, gal, mpg).
 - Alerte de régime configurable (5000 à 7500 tr/min, pas de 500) avec
   vibration lorsque le seuil est atteint.
@@ -26,10 +30,12 @@ compagnon, sans AndroidX/Play Services et sans permission Internet.
 - Bandeau d'état : `EN DIRECT` (vert), `SIGNAL PERDU` (orange après 3 s sans
   donnée valide, par exemple contact coupé), `DÉMO` (cyan).
 - Connexion automatique au dernier adaptateur mémorisé. Menu (toucher l'écran) :
-  diagnostics, changer d'adaptateur, unités, alerte régime, réinitialiser le
-  trajet, journal CSV, mode démo, déconnecter.
+  diagnostics, changer d'adaptateur, personnaliser l'affichage, unités, alerte
+  régime, réinitialiser le trajet, journal CSV, mode démo, déconnecter.
 - Recherche d'adaptateurs : liste des appareils associés + découverte Bluetooth
-  Classic, association directement depuis la montre (PIN habituel `1234` ou `0000`).
+  Classic et BLE, association directement depuis la montre (PIN habituel `1234`
+  ou `0000` pour le Classic ; les adaptateurs BLE se connectent généralement sans
+  association).
 - Diagnostics : lecture des codes défaut mémorisés (Mode 03), en attente
   (Mode 07), permanents (Mode 0A), VIN (Mode 09), état du voyant moteur (MIL),
   nombre de codes, moniteurs de disponibilité (PID 0101), description courte en
@@ -41,12 +47,15 @@ compagnon, sans AndroidX/Play Services et sans permission Internet.
 
 ## Matériel et compatibilité
 
-- Montre Android Wear 1.x ou plus récente, avec Bluetooth Classic.
-- Adaptateur ELM327 **Bluetooth Classic / SPP** (les adaptateurs BLE uniquement ne
-  fonctionnent pas ; les clones ELM327 v2.1 sont parfois capricieux).
+- Montre Android Wear 1.x ou plus récente, avec Bluetooth Classic (et BLE pour
+  les adaptateurs BLE).
+- Adaptateur ELM327 **Bluetooth Classic / SPP** ou **BLE (GATT)**. Pour le BLE,
+  l'application utilise le premier service/caractéristique inscriptible et
+  notifiable exposé par l'adaptateur (les modèles génériques FFF0/FFF1/FFF2 ou
+  FFE0/FFE1 sont reconnus). Les clones ELM327 v2.1 sont parfois capricieux.
 - Associer l'adaptateur **directement à la montre** (Réglages → Bluetooth de la
-  montre), pas au téléphone. Code d'association courant : `1234` ou `0000`. En cas
-  d'échec, désassocier les appareils inutiles puis réessayer.
+  montre), pas au téléphone. Code d'association courant pour le Classic : `1234`
+  ou `0000`. En cas d'échec, désassocier les appareils inutiles puis réessayer.
 - Contact mis (moteur tournant ou non) pour que le véhicule réponde. La première
   requête après `ATSP0` peut prendre 10 à 15 secondes (recherche du protocole).
 
@@ -121,9 +130,10 @@ adb -s localhost:4444 uninstall com.wearobd
 
 - Aucune permission `INTERNET`, aucun service ni bibliothèque tierce à l'exécution.
 - Aucune donnée n'est collectée ni transmise. Seuls le dernier adaptateur choisi
-  (nom, adresse MAC), les choix d'unité, d'alerte de régime et de journal CSV
-  sont stockés localement dans les préférences privées de l'application ; le
-  journal CSV reste sur la montre. Désinstaller l'application efface le tout.
+  (nom, adresse MAC), les choix d'unité, d'alerte de régime, d'affichage (tuiles
+  et page trajet) et de journal CSV sont stockés localement dans les préférences
+  privées de l'application ; le journal CSV reste sur la montre. Désinstaller
+  l'application efface le tout.
 
 ## Sécurité et limites
 
@@ -143,11 +153,13 @@ adb -s localhost:4444 uninstall com.wearobd
 ## Structure
 
 - `app/src/main/java/com/pitlane/obd/` : client ELM327 (`Elm327Client`), décodage
-  des réponses OBD (`ObdParser`), session Bluetooth (`ObdSession`), boucle de
-  polling et commandes de diagnostic (`ObdPoller`).
+  des réponses OBD (`ObdParser`), session et transports Bluetooth Classic/BLE
+  (`ObdSession`, `ObdTransport`, `BleElm327Transport`), boucle de polling et
+  commandes de diagnostic (`ObdPoller`).
 - `app/src/main/java/com/pitlane/model/` : PID, instantané véhicule, moniteurs,
   rapport de diagnostic, descriptions DTC, cycle de démo, calculs de trajet
-  (`TripComputer`) et journal CSV (`CsvLogger`).
+  (`TripComputer`), configuration du tableau de bord (`DashboardConfig`) et
+  journal CSV (`CsvLogger`).
 - `app/src/main/java/com/pitlane/ui/` : vue tableau de bord dessinée sur Canvas,
   plein écran (jauge, tuiles moteur/capteurs, trajet).
 - `app/src/main/java/com/pitlane/` : activités (`MainActivity`,

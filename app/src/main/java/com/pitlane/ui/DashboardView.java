@@ -14,19 +14,20 @@ import android.view.MotionEvent;
 import android.view.View;
 
 import com.pitlane.R;
+import com.pitlane.model.DashboardConfig;
 import com.pitlane.model.ObdPid;
 import com.pitlane.model.TripComputer;
 import com.pitlane.model.VehicleData;
 
+import java.util.List;
 import java.util.Locale;
 
-/** Canvas dashboard: gauge, engine tiles, extra sensors and trip totals. */
+/** Canvas dashboard: fixed gauge page, user-selected tile pages and trip totals. */
 public class DashboardView extends View {
     public interface OnDashboardListener {
         void onDashboardTap();
     }
 
-    private static final int PAGE_COUNT = 4;
     private static final float RPM_MAX = 8000f;
     private static final float ARC_START = 135f;
     private static final float ARC_SWEEP = 270f;
@@ -34,14 +35,6 @@ public class DashboardView extends View {
     private static final float KM_TO_MILES = 0.621371f;
     private static final float LITERS_TO_GALLONS = 0.264172f;
     private static final float KPA_TO_PSI = 0.1450377f;
-    private static final ObdPid[] TILES = {
-            ObdPid.COOLANT, ObdPid.INTAKE_TEMP, ObdPid.LOAD,
-            ObdPid.THROTTLE, ObdPid.VOLTAGE, ObdPid.MAF, ObdPid.OIL_TEMP
-    };
-    private static final ObdPid[] SENSOR_TILES = {
-            ObdPid.MAP, ObdPid.TIMING_ADVANCE, ObdPid.FUEL_TRIM_SHORT,
-            ObdPid.FUEL_TRIM_LONG, ObdPid.FUEL_LEVEL
-    };
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
     private final RectF arcRect = new RectF();
@@ -62,6 +55,7 @@ public class DashboardView extends View {
 
     private VehicleData data = new VehicleData();
     private TripComputer trip = new TripComputer();
+    private DashboardConfig config = DashboardConfig.defaults();
     private float rpmRedline = 6500f;
     private int page;
     private boolean stale;
@@ -152,12 +146,19 @@ public class DashboardView extends View {
         invalidate();
     }
 
+    public void setConfig(DashboardConfig config) {
+        this.config = config == null ? DashboardConfig.defaults() : config;
+        page = Math.min(page, this.config.getPageCount() - 1);
+        updateContentDescription();
+        invalidate();
+    }
+
     public int getPage() {
         return page;
     }
 
     public void setPage(int newPage, boolean fromUser) {
-        int clamped = Math.max(0, Math.min(PAGE_COUNT - 1, newPage));
+        int clamped = Math.max(0, Math.min(config.getPageCount() - 1, newPage));
         if (clamped == page) {
             return;
         }
@@ -166,7 +167,7 @@ public class DashboardView extends View {
         invalidate();
         if (fromUser) {
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-            announceForAccessibility(getResources().getString(PAGE_TITLES[page]));
+            announceForAccessibility(pageTitle());
         }
     }
 
@@ -185,17 +186,26 @@ public class DashboardView extends View {
         return true;
     }
 
-    private static final int[] PAGE_TITLES = {
-            R.string.page_title_rpm, R.string.page_title_engine,
-            R.string.page_title_sensors, R.string.page_title_trip
-    };
-    private static final int[] PAGE_DESCRIPTIONS = {
-            R.string.cd_page_rpm, R.string.cd_page_engine,
-            R.string.cd_page_sensors, R.string.cd_page_trip
-    };
+    private String pageTitle() {
+        if (page == 0) {
+            return getResources().getString(R.string.page_title_rpm);
+        }
+        if (config.isTripPage(page)) {
+            return getResources().getString(R.string.page_title_trip);
+        }
+        return getResources().getString(R.string.page_title_tiles);
+    }
 
     private void updateContentDescription() {
-        String pageText = getResources().getString(PAGE_DESCRIPTIONS[page], page + 1, PAGE_COUNT);
+        int count = config.getPageCount();
+        String pageText;
+        if (page == 0) {
+            pageText = getResources().getString(R.string.cd_page_rpm, page + 1, count);
+        } else if (config.isTripPage(page)) {
+            pageText = getResources().getString(R.string.cd_page_trip, page + 1, count);
+        } else {
+            pageText = getResources().getString(R.string.cd_page_tiles, page + 1, count);
+        }
         setContentDescription(pageText + " " + getResources().getString(R.string.cd_dashboard_hint));
     }
 
@@ -211,19 +221,12 @@ public class DashboardView extends View {
         float s = Math.min(w, h);
         float cx = w / 2f;
         drawStatus(canvas, cx, h, s);
-        switch (page) {
-            case 0:
-                drawMainPage(canvas, h, s, cx);
-                break;
-            case 1:
-                drawTilesPage(canvas, h, s, cx, TILES);
-                break;
-            case 2:
-                drawTilesPage(canvas, h, s, cx, SENSOR_TILES);
-                break;
-            default:
-                drawTripPage(canvas, h, s, cx);
-                break;
+        if (page == 0) {
+            drawMainPage(canvas, h, s, cx);
+        } else if (config.isTripPage(page)) {
+            drawTripPage(canvas, h, s, cx);
+        } else {
+            drawTilesPage(canvas, h, s, cx, config.tilesOnPage(page));
         }
         drawPageDots(canvas, cx, h, s);
     }
@@ -342,18 +345,18 @@ public class DashboardView extends View {
         canvas.drawText(speedUnit, startX + valueWidth + gap, baseline, paint);
     }
 
-    private void drawTilesPage(Canvas canvas, int h, float s, float cx, ObdPid[] tiles) {
+    private void drawTilesPage(Canvas canvas, int h, float s, float cx, List<ObdPid> tiles) {
         boolean dim = stale && !demo;
         float columnOffset = s * 0.205f;
         // Four rows between the status pill and the page dots; an odd last tile is centered.
         float firstRow = h * 0.255f;
         float rowGap = h * 0.17f;
         float maxWidth = s * 0.38f;
-        for (int i = 0; i < tiles.length; i++) {
-            boolean alone = i == tiles.length - 1 && tiles.length % 2 == 1;
+        for (int i = 0; i < tiles.size(); i++) {
+            boolean alone = i == tiles.size() - 1 && tiles.size() % 2 == 1;
             float x = alone ? cx : cx + (i % 2 == 0 ? -columnOffset : columnOffset);
             float rowCy = firstRow + (i / 2) * rowGap;
-            ObdPid pid = tiles[i];
+            ObdPid pid = tiles.get(i);
 
             paint.setTypeface(labelTypeface);
             paint.setTextAlign(Paint.Align.CENTER);
@@ -508,12 +511,13 @@ public class DashboardView extends View {
     }
 
     private void drawPageDots(Canvas canvas, float cx, int h, float s) {
+        int pageCount = config.getPageCount();
         float y = h * 0.925f;
         float radius = s * 0.011f;
         float gap = s * 0.04f;
-        float startX = cx - (PAGE_COUNT - 1) * gap / 2f;
+        float startX = cx - (pageCount - 1) * gap / 2f;
         paint.setStyle(Paint.Style.FILL);
-        for (int i = 0; i < PAGE_COUNT; i++) {
+        for (int i = 0; i < pageCount; i++) {
             paint.setColor(i == page ? accentColor : trackColor);
             canvas.drawCircle(startX + i * gap, y, radius, paint);
         }

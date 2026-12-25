@@ -17,6 +17,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.pitlane.model.CsvLogger;
+import com.pitlane.model.DashboardConfig;
 import com.pitlane.model.DemoDrive;
 import com.pitlane.model.ObdPid;
 import com.pitlane.model.TripComputer;
@@ -38,6 +39,8 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
     private static final String KEY_MPH = "unit_mph";
     private static final String KEY_REDLINE = "rpm_redline";
     private static final String KEY_CSV = "csv_logging";
+    private static final String KEY_TILES = "dashboard_tiles";
+    private static final String KEY_TRIP_PAGE = "trip_page";
     private static final int DEFAULT_REDLINE = 6500;
     private static final int[] REDLINE_STEPS = {5000, 5500, 6000, 6500, 7000, 7500};
     private static final String STATE_DEMO = "demo";
@@ -55,6 +58,7 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
     private static final int MENU_TOGGLE_REDLINE = 5;
     private static final int MENU_RESET_TRIP = 6;
     private static final int MENU_TOGGLE_CSV = 7;
+    private static final int MENU_CUSTOMIZE = 8;
 
     private static final long STALE_AFTER_MS = 3000L;
     private static final long DATA_PUBLISH_MS = 100L;
@@ -74,6 +78,7 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
     private ObdSession session;
     private SharedPreferences prefs;
     private final TripComputer trip = new TripComputer();
+    private DashboardConfig dashboardConfig;
     private boolean demoMode;
     private boolean dashboardVisible;
     private boolean unitsMph;
@@ -121,6 +126,10 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
         unitsMph = prefs.getBoolean(KEY_MPH, false);
         rpmRedline = prefs.getInt(KEY_REDLINE, DEFAULT_REDLINE);
         csvEnabled = prefs.getBoolean(KEY_CSV, false);
+        dashboardConfig = DashboardConfig.decode(
+                prefs.getString(KEY_TILES, null),
+                prefs.getBoolean(KEY_TRIP_PAGE, true),
+                prefs.contains(KEY_TILES));
         if (savedInstanceState != null) {
             demoMode = savedInstanceState.getBoolean(STATE_DEMO, false);
         }
@@ -138,6 +147,7 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
         dashboard.setUnitMph(unitsMph);
         dashboard.setRedline(rpmRedline);
         dashboard.setTrip(trip);
+        dashboard.setConfig(dashboardConfig);
         if (savedInstanceState != null) {
             dashboard.setPage(savedInstanceState.getInt(STATE_PAGE, 0), false);
         }
@@ -436,6 +446,8 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
             labels.add(getString(R.string.menu_change_adapter));
             actions.add(MENU_CHANGE_ADAPTER);
         }
+        labels.add(getString(R.string.menu_customize));
+        actions.add(MENU_CUSTOMIZE);
         labels.add(getString(unitsMph ? R.string.menu_units_kmh : R.string.menu_units_mph));
         actions.add(MENU_TOGGLE_UNITS);
         labels.add(getString(R.string.menu_redline, rpmRedline));
@@ -468,6 +480,9 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
                 break;
             case MENU_CHANGE_ADAPTER:
                 openDeviceList();
+                break;
+            case MENU_CUSTOMIZE:
+                showCustomizeDialog();
                 break;
             case MENU_TOGGLE_UNITS:
                 unitsMph = !unitsMph;
@@ -509,6 +524,38 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
             default:
                 break;
         }
+    }
+
+    private void showCustomizeDialog() {
+        final ObdPid[] options = DashboardConfig.selectableTiles();
+        final String[] labels = new String[options.length + 1];
+        final boolean[] checked = new boolean[options.length + 1];
+        for (int i = 0; i < options.length; i++) {
+            labels[i] = options[i].getLabel();
+            checked[i] = dashboardConfig.getTiles().contains(options[i]);
+        }
+        labels[options.length] = getString(R.string.config_trip_page);
+        checked[options.length] = dashboardConfig.isShowTrip();
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.menu_customize)
+                .setMultiChoiceItems(labels, checked,
+                        (dialog, which, isChecked) -> checked[which] = isChecked)
+                .setPositiveButton(R.string.btn_ok, (dialog, which) -> {
+                    List<ObdPid> selected = new ArrayList<>();
+                    for (int i = 0; i < options.length; i++) {
+                        if (checked[i]) {
+                            selected.add(options[i]);
+                        }
+                    }
+                    dashboardConfig = new DashboardConfig(selected, checked[options.length]);
+                    prefs.edit()
+                            .putString(KEY_TILES, dashboardConfig.encodeTiles())
+                            .putBoolean(KEY_TRIP_PAGE, dashboardConfig.isShowTrip())
+                            .apply();
+                    dashboard.setConfig(dashboardConfig);
+                })
+                .setNegativeButton(R.string.btn_cancel, null)
+                .show();
     }
 
     private static int nextRedline(int current) {

@@ -17,12 +17,10 @@
     <string name="status_demo">DÉMO</string>
 
     <string name="page_title_rpm">Régime et vitesse</string>
-    <string name="page_title_engine">Moteur</string>
-    <string name="page_title_sensors">Capteurs</string>
+    <string name="page_title_tiles">Valeurs</string>
     <string name="page_title_trip">Trajet</string>
     <string name="cd_page_rpm" tools:ignore="PluralsCandidate">Page %1$d sur %2$d : régime moteur et vitesse.</string>
-    <string name="cd_page_engine" tools:ignore="PluralsCandidate">Page %1$d sur %2$d : températures eau, air et huile, charge, papillon, batterie et débit d\'air.</string>
-    <string name="cd_page_sensors" tools:ignore="PluralsCandidate">Page %1$d sur %2$d : pression d\'admission, avance, corrections de mélange et carburant.</string>
+    <string name="cd_page_tiles" tools:ignore="PluralsCandidate">Page %1$d sur %2$d : valeurs sélectionnées.</string>
     <string name="cd_page_trip" tools:ignore="PluralsCandidate">Page %1$d sur %2$d : distance, carburant, consommation moyenne et durée du trajet.</string>
     <string name="cd_dashboard_hint">Touchez pour le menu, balayez pour changer de page.</string>
 
@@ -67,11 +65,15 @@
     <string name="status_bond_cancelled">Association annulée ou refusée.</string>
     <string name="status_scan_failed">Recherche impossible.</string>
     <string name="device_bonded">Associé · %1$s</string>
+    <string name="device_ble">BLE — toucher pour connecter</string>
     <string name="device_unbonded">Non associé — toucher pour associer</string>
 
     <string name="menu_title">PitLane</string>
     <string name="menu_diagnostics">Diagnostics</string>
     <string name="menu_change_adapter">Changer d\'adaptateur</string>
+    <string name="menu_customize">Personnaliser l\'affichage</string>
+    <string name="config_trip_page">Page trajet</string>
+    <string name="btn_ok">OK</string>
     <string name="menu_units_kmh">Unités : km/h, °C</string>
     <string name="menu_units_mph">Unités : mph, °F</string>
     <string name="menu_redline">Alerte régime : %1$d tr/min</string>

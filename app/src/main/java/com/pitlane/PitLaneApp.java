@@ -19,7 +19,7 @@ public class PitLaneApp extends Application implements Application.ActivityLifec
     @Override
     public void onCreate() {
         super.onCreate();
-        session = new ObdSession(new Handler(Looper.getMainLooper()));
+        session = new ObdSession(this, new Handler(Looper.getMainLooper()));
         registerActivityLifecycleCallbacks(this);
     }
 

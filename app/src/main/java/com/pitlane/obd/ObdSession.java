@@ -1,8 +1,10 @@
 package com.pitlane.obd;
 
+import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
+import android.content.Context;
 import android.os.Handler;
 
 import com.pitlane.model.DiagnosticReport;
@@ -10,6 +12,8 @@ import com.pitlane.model.ObdPid;
 import com.pitlane.model.VehicleData;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.lang.reflect.Method;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -39,6 +43,7 @@ public final class ObdSession {
 
     private static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
 
+    private final Context appContext;
     private final Handler mainHandler;
     private final Object lock = new Object();
     private final List<Listener> listeners = new ArrayList<>();
@@ -49,7 +54,8 @@ public final class ObdSession {
     private volatile String message = "";
     private VehicleData latest = new VehicleData();
 
-    public ObdSession(Handler mainHandler) {
+    public ObdSession(Context context, Handler mainHandler) {
+        this.appContext = context.getApplicationContext();
         this.mainHandler = mainHandler;
     }
 
@@ -140,11 +146,11 @@ public final class ObdSession {
             if (adapter.isDiscovering()) {
                 adapter.cancelDiscovery();
             }
-            BluetoothSocket socket = openSocket(device, attempt);
-            if (socket == null || attempt.stopped) {
+            ObdTransport transport = openTransport(device, attempt);
+            if (transport == null || attempt.stopped) {
                 return;
             }
-            elm = new Elm327Client(socket.getInputStream(), socket.getOutputStream());
+            elm = new Elm327Client(transport.getInputStream(), transport.getOutputStream());
 
             postState(attempt, State.INITIALIZING, "Initialisation de l'ELM327…");
             try {
@@ -235,6 +241,11 @@ public final class ObdSession {
             if (elm != null) {
                 elm.close();
             }
+            ObdTransport transport = attempt.transport;
+            attempt.transport = null;
+            if (transport != null) {
+                transport.close();
+            }
             BluetoothSocket socket = attempt.socket;
             attempt.socket = null;
             closeQuietly(socket);
@@ -244,7 +255,107 @@ public final class ObdSession {
         }
     }
 
-    private BluetoothSocket openSocket(BluetoothDevice device, Attempt attempt) throws IOException, ObdError {
+    // Callers request BLUETOOTH_CONNECT before connect(); SecurityException is handled as an error.
+    @SuppressLint("MissingPermission")
+    private ObdTransport openTransport(BluetoothDevice device, Attempt attempt) throws IOException, ObdError {
+        int type = device.getType();
+        if (type == BluetoothDevice.DEVICE_TYPE_LE) {
+            try {
+                ObdTransport ble = openBle(device, attempt);
+                if (ble != null) {
+                    return ble;
+                }
+            } catch (IOException e) {
+                if (attempt.stopped) {
+                    return null;
+                }
+                throw new ObdError("Connexion BLE impossible.");
+            }
+            return null;
+        }
+
+        // Classic/dual adapters keep the existing SPP path; fail over to BLE for dual-mode devices.
+        try {
+            ObdTransport classic = openClassic(device, attempt);
+            if (classic != null) {
+                return classic;
+            }
+            if (attempt.stopped) {
+                return null;
+            }
+        } catch (IOException ignored) {
+            if (attempt.stopped) {
+                return null;
+            }
+        }
+        if (type == BluetoothDevice.DEVICE_TYPE_CLASSIC) {
+            throw new ObdError("Connexion à l'adaptateur impossible.");
+        }
+        try {
+            ObdTransport ble = openBle(device, attempt);
+            if (ble != null) {
+                return ble;
+            }
+        } catch (IOException ignored) {
+            // Reported below.
+        }
+        if (attempt.stopped) {
+            return null;
+        }
+        throw new ObdError(type == BluetoothDevice.DEVICE_TYPE_LE
+                ? "Connexion BLE impossible." : "Connexion à l'adaptateur impossible.");
+    }
+
+    private ObdTransport openBle(BluetoothDevice device, Attempt attempt) throws IOException {
+        BleElm327Transport transport = new BleElm327Transport(appContext, device);
+        attempt.transport = transport;
+        if (attempt.stopped) {
+            transport.close();
+            return null;
+        }
+        try {
+            transport.open();
+        } catch (IOException e) {
+            attempt.transport = null;
+            transport.close();
+            throw e;
+        }
+        if (attempt.stopped) {
+            attempt.transport = null;
+            transport.close();
+            return null;
+        }
+        return transport;
+    }
+
+    private ObdTransport openClassic(BluetoothDevice device, Attempt attempt) throws IOException {
+        BluetoothSocket socket = openSocket(device, attempt);
+        if (socket == null) {
+            return null;
+        }
+        final InputStream in = socket.getInputStream();
+        final OutputStream out = socket.getOutputStream();
+        ObdTransport transport = new ObdTransport() {
+            @Override
+            public InputStream getInputStream() {
+                return in;
+            }
+
+            @Override
+            public OutputStream getOutputStream() {
+                return out;
+            }
+
+            @Override
+            public void close() {
+                closeQuietly(socket);
+            }
+        };
+        attempt.transport = transport;
+        return transport;
+    }
+
+    private BluetoothSocket openSocket(BluetoothDevice device, Attempt attempt) throws IOException {
         try {
             BluetoothSocket socket = attemptConnect(
                     device.createRfcommSocketToServiceRecord(SPP_UUID), attempt);
@@ -294,7 +405,7 @@ public final class ObdSession {
         if (attempt.stopped) {
             return null;
         }
-        throw new ObdError("Connexion à l'adaptateur impossible.");
+        throw new IOException("SPP indisponible");
     }
 
     private BluetoothSocket attemptConnect(BluetoothSocket socket, Attempt attempt) throws IOException {
@@ -413,10 +524,15 @@ public final class ObdSession {
     private static final class Attempt {
         volatile boolean stopped;
         volatile BluetoothSocket socket;
+        volatile ObdTransport transport;
 
         void cancel() {
             stopped = true;
             closeQuietly(socket);
+            ObdTransport currentTransport = transport;
+            if (currentTransport != null) {
+                currentTransport.close();
+            }
         }
     }
 

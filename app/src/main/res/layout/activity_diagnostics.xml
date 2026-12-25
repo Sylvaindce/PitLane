@@ -79,8 +79,34 @@
                 android:layout_marginTop="4dp"
                 android:lineSpacingExtra="1dp"
                 android:textColor="@color/text_primary"
-                android:textSize="13sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/diag_pending"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:lineSpacingExtra="1dp"
+                android:textColor="@color/warning"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/diag_permanent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:lineSpacingExtra="1dp"
+                android:textColor="@color/danger"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/diag_vin"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp" />
         </LinearLayout>
     </ScrollView>
 

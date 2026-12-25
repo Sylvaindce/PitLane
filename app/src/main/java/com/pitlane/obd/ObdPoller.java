@@ -137,6 +137,14 @@ final class ObdPoller {
         }
     }
 
+    private String requestOptional(String command, long timeoutMs) throws IOException {
+        try {
+            return elm.request(command, timeoutMs);
+        } catch (Elm327Client.TimeoutException e) {
+            return null;
+        }
+    }
+
     private void execute(Task task) throws IOException {
         if (task.kind == TASK_READ) {
             String statusRaw = null;
@@ -162,7 +170,20 @@ final class ObdPoller {
             boolean milOn = statusOk && ObdParser.isMilOn(statusRaw);
             int count = Math.max(codes.size(), statusOk ? ObdParser.parseDtcCount(statusRaw) : 0);
             MonitorStatus monitors = statusOk ? ObdParser.parseMonitors(statusRaw) : null;
-            task.callback.onReport(new DiagnosticReport(statusOk, milOn, count, codes, monitors));
+
+            String pendingRaw = requestOptional("07", 2000);
+            String permanentRaw = requestOptional("0A", 2000);
+            String vinRaw = requestOptional("0902", 3000);
+            List<String> pending = pendingRaw == null || ObdParser.isAdapterError(pendingRaw)
+                    ? java.util.Collections.<String>emptyList()
+                    : ObdParser.parseTroubleCodes(pendingRaw, 0x47);
+            List<String> permanent = permanentRaw == null || ObdParser.isAdapterError(permanentRaw)
+                    ? java.util.Collections.<String>emptyList()
+                    : ObdParser.parseTroubleCodes(permanentRaw, 0x4A);
+            String vin = vinRaw == null || ObdParser.isAdapterError(vinRaw)
+                    ? null : ObdParser.parseVin(vinRaw);
+            task.callback.onReport(new DiagnosticReport(statusOk, milOn, count, codes, monitors,
+                    pending, permanent, vin));
         } else if (task.kind == TASK_CLEAR) {
             String raw;
             try {

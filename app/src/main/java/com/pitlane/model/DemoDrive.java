@@ -36,6 +36,11 @@ public final class DemoDrive {
         data.set(ObdPid.VOLTAGE, voltage);
         data.set(ObdPid.MAF, maf);
         data.set(ObdPid.OIL_TEMP, oil);
+        data.set(ObdPid.MAP, clamp(32f + load * 0.65f, 30f, 100f));
+        data.set(ObdPid.TIMING_ADVANCE, clamp(9f + rpm / 1000f * 2.4f + (float) Math.sin(phase * 3.0), 5f, 45f));
+        data.set(ObdPid.FUEL_TRIM_SHORT, 5f * (float) Math.sin(phase * 4.0));
+        data.set(ObdPid.FUEL_TRIM_LONG, 2.5f + 2f * (float) Math.sin(phase));
+        data.set(ObdPid.FUEL_LEVEL, clamp(72f - (elapsedMs % 40000L) / 40000f * 3f, 0f, 100f));
         return data;
     }
 

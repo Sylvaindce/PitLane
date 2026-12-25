@@ -8,19 +8,33 @@ compagnon, sans AndroidX/Play Services et sans permission Internet.
 ## Fonctionnalités
 
 - Tableau de bord pleine page, adapté aux écrans ronds et carrés :
-  - page 1 : jauge de régime (0–8000 tr/min, zone rouge) + vitesse (km/h ou mph) ;
+  - page 1 : jauge de régime (0–8000 tr/min, zone rouge configurable) + vitesse (km/h ou mph) ;
   - page 2 : liquide de refroidissement, air admis, charge, papillon, tension
     batterie, débit d'air (MAF) et huile moteur (PID 015C, si le véhicule le
-    prend en charge, sinon `--`) ; balayer horizontalement pour changer de page.
+    prend en charge, sinon `--`) ;
+  - page 3 : pression d'admission (MAP), avance, corrections de mélange courtes
+    et longues, niveau de carburant (si pris en charge, sinon `--`) ;
+  - page 4 : trajet en cours (distance, carburant consommé, consommation moyenne
+    et durée), réinitialisable depuis le menu ;
+  - balayer horizontalement pour changer de page.
+- Unités commutables depuis le menu : km/h + °C (ou mph + °F, psi, gal, mpg).
+- Alerte de régime configurable (5000 à 7500 tr/min, pas de 500) avec
+  vibration lorsque le seuil est atteint.
+- Journal CSV local optionnel, activable/désactivable depuis le menu : une ligne
+  par seconde dans `logs/pitlane.csv` (stockage externe de l'application, sans
+  permission supplémentaire), valeurs en unités métriques.
 - Bandeau d'état : `EN DIRECT` (vert), `SIGNAL PERDU` (orange après 3 s sans
   donnée valide, par exemple contact coupé), `DÉMO` (cyan).
 - Connexion automatique au dernier adaptateur mémorisé. Menu (toucher l'écran) :
-  diagnostics, changer d'adaptateur, unités km/h ↔ mph, mode démo, déconnecter.
+  diagnostics, changer d'adaptateur, unités, alerte régime, réinitialiser le
+  trajet, journal CSV, mode démo, déconnecter.
 - Recherche d'adaptateurs : liste des appareils associés + découverte Bluetooth
   Classic, association directement depuis la montre (PIN habituel `1234` ou `0000`).
-- Diagnostics : lecture des codes défaut mémorisés (Mode 03), état du voyant
-  moteur (MIL), nombre de codes, moniteurs de disponibilité (PID 0101), effacement
-  des codes (Mode 04) avec confirmation puis relecture automatique.
+- Diagnostics : lecture des codes défaut mémorisés (Mode 03), en attente
+  (Mode 07), permanents (Mode 0A), VIN (Mode 09), état du voyant moteur (MIL),
+  nombre de codes, moniteurs de disponibilité (PID 0101), description courte en
+  français des codes courants, effacement des codes mémorisés (Mode 04) avec
+  confirmation puis relecture automatique.
 - Mode démo : cycle de conduite synthétique, sans voiture ni ELM327.
 - L'écran reste allumé uniquement quand le tableau de bord ou le démo est affiché ;
   la session OBD est fermée dès que l'application quitte le premier plan.
@@ -58,6 +72,12 @@ les développeurs → Débogage ADB).
 ```sh
 adb devices                        # autoriser l'ordinateur sur la montre si demandé
 adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Pour récupérer le journal CSV après l'avoir activé dans le menu :
+
+```sh
+adb pull /sdcard/Android/data/com.pitlane/files/logs/pitlane.csv
 ```
 
 Pour désinstaller une ancienne version ou l'ancienne application :
@@ -101,8 +121,9 @@ adb -s localhost:4444 uninstall com.wearobd
 
 - Aucune permission `INTERNET`, aucun service ni bibliothèque tierce à l'exécution.
 - Aucune donnée n'est collectée ni transmise. Seuls le dernier adaptateur choisi
-  (nom, adresse MAC) et le choix d'unité sont stockés localement dans les
-  préférences privées de l'application ; désinstaller l'application les efface.
+  (nom, adresse MAC), les choix d'unité, d'alerte de régime et de journal CSV
+  sont stockés localement dans les préférences privées de l'application ; le
+  journal CSV reste sur la montre. Désinstaller l'application efface le tout.
 
 ## Sécurité et limites
 
@@ -125,9 +146,10 @@ adb -s localhost:4444 uninstall com.wearobd
   des réponses OBD (`ObdParser`), session Bluetooth (`ObdSession`), boucle de
   polling et commandes de diagnostic (`ObdPoller`).
 - `app/src/main/java/com/pitlane/model/` : PID, instantané véhicule, moniteurs,
-  rapport de diagnostic, cycle de démo.
+  rapport de diagnostic, descriptions DTC, cycle de démo, calculs de trajet
+  (`TripComputer`) et journal CSV (`CsvLogger`).
 - `app/src/main/java/com/pitlane/ui/` : vue tableau de bord dessinée sur Canvas,
-  plein écran.
+  plein écran (jauge, tuiles moteur/capteurs, trajet).
 - `app/src/main/java/com/pitlane/` : activités (`MainActivity`,
   `DeviceListActivity`, `DiagnosticsActivity`), permissions, application.
 - `app/src/test/` : tests unitaires JUnit du parseur OBD, du client ELM327 et de

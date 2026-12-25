@@ -15,26 +15,32 @@ import android.view.View;
 
 import com.pitlane.R;
 import com.pitlane.model.ObdPid;
+import com.pitlane.model.TripComputer;
 import com.pitlane.model.VehicleData;
 
 import java.util.Locale;
 
-/** Canvas dashboard: page 0 is the RPM/speed gauge, page 1 holds the secondary readings. */
+/** Canvas dashboard: gauge, engine tiles, extra sensors and trip totals. */
 public class DashboardView extends View {
     public interface OnDashboardListener {
         void onDashboardTap();
     }
 
-    private static final int PAGE_COUNT = 2;
+    private static final int PAGE_COUNT = 4;
     private static final float RPM_MAX = 8000f;
-    private static final float RPM_WARN = 5000f;
-    private static final float RPM_REDLINE = 6500f;
     private static final float ARC_START = 135f;
     private static final float ARC_SWEEP = 270f;
     private static final float KMH_TO_MPH = 0.621371f;
+    private static final float KM_TO_MILES = 0.621371f;
+    private static final float LITERS_TO_GALLONS = 0.264172f;
+    private static final float KPA_TO_PSI = 0.1450377f;
     private static final ObdPid[] TILES = {
             ObdPid.COOLANT, ObdPid.INTAKE_TEMP, ObdPid.LOAD,
             ObdPid.THROTTLE, ObdPid.VOLTAGE, ObdPid.MAF, ObdPid.OIL_TEMP
+    };
+    private static final ObdPid[] SENSOR_TILES = {
+            ObdPid.MAP, ObdPid.TIMING_ADVANCE, ObdPid.FUEL_TRIM_SHORT,
+            ObdPid.FUEL_TRIM_LONG, ObdPid.FUEL_LEVEL
     };
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
@@ -55,6 +61,8 @@ public class DashboardView extends View {
     private final GestureDetector gestures;
 
     private VehicleData data = new VehicleData();
+    private TripComputer trip = new TripComputer();
+    private float rpmRedline = 6500f;
     private int page;
     private boolean stale;
     private boolean demo;
@@ -134,6 +142,16 @@ public class DashboardView extends View {
         }
     }
 
+    public void setRedline(int rpm) {
+        rpmRedline = Math.max(3000, Math.min(8000, rpm));
+        invalidate();
+    }
+
+    public void setTrip(TripComputer trip) {
+        this.trip = trip;
+        invalidate();
+    }
+
     public int getPage() {
         return page;
     }
@@ -148,8 +166,7 @@ public class DashboardView extends View {
         invalidate();
         if (fromUser) {
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-            announceForAccessibility(getResources().getString(
-                    page == 0 ? R.string.page_title_rpm : R.string.page_title_engine));
+            announceForAccessibility(getResources().getString(PAGE_TITLES[page]));
         }
     }
 
@@ -168,9 +185,17 @@ public class DashboardView extends View {
         return true;
     }
 
+    private static final int[] PAGE_TITLES = {
+            R.string.page_title_rpm, R.string.page_title_engine,
+            R.string.page_title_sensors, R.string.page_title_trip
+    };
+    private static final int[] PAGE_DESCRIPTIONS = {
+            R.string.cd_page_rpm, R.string.cd_page_engine,
+            R.string.cd_page_sensors, R.string.cd_page_trip
+    };
+
     private void updateContentDescription() {
-        String pageText = getResources().getString(
-                page == 0 ? R.string.cd_page_rpm : R.string.cd_page_engine);
+        String pageText = getResources().getString(PAGE_DESCRIPTIONS[page], page + 1, PAGE_COUNT);
         setContentDescription(pageText + " " + getResources().getString(R.string.cd_dashboard_hint));
     }
 
@@ -186,10 +211,19 @@ public class DashboardView extends View {
         float s = Math.min(w, h);
         float cx = w / 2f;
         drawStatus(canvas, cx, h, s);
-        if (page == 0) {
-            drawMainPage(canvas, h, s, cx);
-        } else {
-            drawEnginePage(canvas, h, s, cx);
+        switch (page) {
+            case 0:
+                drawMainPage(canvas, h, s, cx);
+                break;
+            case 1:
+                drawTilesPage(canvas, h, s, cx, TILES);
+                break;
+            case 2:
+                drawTilesPage(canvas, h, s, cx, SENSOR_TILES);
+                break;
+            default:
+                drawTripPage(canvas, h, s, cx);
+                break;
         }
         drawPageDots(canvas, cx, h, s);
     }
@@ -234,11 +268,14 @@ public class DashboardView extends View {
         paint.setColor(trackColor);
         canvas.drawArc(arcRect, ARC_START, ARC_SWEEP, false, paint);
 
-        float redFraction = RPM_REDLINE / RPM_MAX;
+        float redFraction = rpmRedline / RPM_MAX;
+        final float warnRpm = Math.max(1000f, rpmRedline - 1500f);
         paint.setStrokeCap(Paint.Cap.BUTT);
         paint.setColor(redlineColor);
-        canvas.drawArc(arcRect, ARC_START + ARC_SWEEP * redFraction,
-                ARC_SWEEP * (1f - redFraction), false, paint);
+        if (redFraction < 1f) {
+            canvas.drawArc(arcRect, ARC_START + ARC_SWEEP * redFraction,
+                    ARC_SWEEP * (1f - redFraction), false, paint);
+        }
 
         float rpm = data.get(ObdPid.RPM);
         boolean rpmKnown = !Float.isNaN(rpm);
@@ -246,7 +283,7 @@ public class DashboardView extends View {
             float fraction = Math.max(0f, Math.min(1f, rpm / RPM_MAX));
             if (fraction > 0.003f) {
                 paint.setStrokeCap(Paint.Cap.ROUND);
-                paint.setColor(rpm >= RPM_REDLINE ? dangerColor : rpm >= RPM_WARN ? warningColor : accentColor);
+                paint.setColor(rpm >= rpmRedline ? dangerColor : rpm >= warnRpm ? warningColor : accentColor);
                 canvas.drawArc(arcRect, ARC_START, ARC_SWEEP * fraction, false, paint);
             }
         }
@@ -305,18 +342,18 @@ public class DashboardView extends View {
         canvas.drawText(speedUnit, startX + valueWidth + gap, baseline, paint);
     }
 
-    private void drawEnginePage(Canvas canvas, int h, float s, float cx) {
+    private void drawTilesPage(Canvas canvas, int h, float s, float cx, ObdPid[] tiles) {
         boolean dim = stale && !demo;
         float columnOffset = s * 0.205f;
         // Four rows between the status pill and the page dots; an odd last tile is centered.
         float firstRow = h * 0.255f;
         float rowGap = h * 0.17f;
         float maxWidth = s * 0.38f;
-        for (int i = 0; i < TILES.length; i++) {
-            boolean alone = i == TILES.length - 1 && TILES.length % 2 == 1;
+        for (int i = 0; i < tiles.length; i++) {
+            boolean alone = i == tiles.length - 1 && tiles.length % 2 == 1;
             float x = alone ? cx : cx + (i % 2 == 0 ? -columnOffset : columnOffset);
             float rowCy = firstRow + (i / 2) * rowGap;
-            ObdPid pid = TILES[i];
+            ObdPid pid = tiles[i];
 
             paint.setTypeface(labelTypeface);
             paint.setTextAlign(Paint.Align.CENTER);
@@ -329,10 +366,110 @@ public class DashboardView extends View {
             canvas.drawText(pid.getLabel(), x, rowCy - s * 0.05f, paint);
 
             float value = data.get(pid);
-            String valueText = Float.isNaN(value) ? "--" : formatValue(pid, value);
-            String unit = Float.isNaN(value) ? "" : pid.getUnit();
+            String valueText = Float.isNaN(value) ? "--" : formatValue(pid, displayValue(pid, value));
+            String unit = Float.isNaN(value) ? "" : displayUnit(pid);
             drawValueWithUnit(canvas, x, rowCy + s * 0.048f, valueText, unit, maxWidth, s, dim);
         }
+    }
+
+    private void drawTripPage(Canvas canvas, int h, float s, float cx) {
+        boolean dim = stale && !demo;
+        float columnOffset = s * 0.205f;
+        float firstRow = h * 0.34f;
+        float rowGap = h * 0.26f;
+        float maxWidth = s * 0.38f;
+        float distanceKm = trip.getDistanceKm();
+        float fuelL = trip.getFuelLiters();
+        float consumption = trip.getConsumptionLPer100Km();
+
+        float distance = unitMph ? distanceKm * KM_TO_MILES : distanceKm;
+        String distanceUnit = getResources().getString(unitMph ? R.string.unit_miles : R.string.unit_km);
+        String average;
+        String consumptionUnit;
+        if (Float.isNaN(consumption)) {
+            average = "--";
+            consumptionUnit = "";
+        } else if (unitMph) {
+            average = String.format(Locale.FRANCE, "%.1f", 235.214f / consumption);
+            consumptionUnit = getResources().getString(R.string.unit_mpg);
+        } else {
+            average = String.format(Locale.FRANCE, "%.1f", consumption);
+            consumptionUnit = getResources().getString(R.string.unit_l_per_100km);
+        }
+        float fuel = unitMph ? fuelL * LITERS_TO_GALLONS : fuelL;
+        String fuelUnit = getResources().getString(unitMph ? R.string.unit_gallon : R.string.unit_liter);
+
+        String[] labels = {
+                getResources().getString(R.string.trip_distance),
+                getResources().getString(R.string.trip_fuel),
+                getResources().getString(R.string.trip_average),
+                getResources().getString(R.string.trip_duration)
+        };
+        String[] values = {
+                String.format(Locale.FRANCE, "%.2f", distance),
+                String.format(Locale.FRANCE, "%.2f", fuel),
+                average,
+                formatDuration(trip.getElapsedMs())
+        };
+        String[] units = {distanceUnit, fuelUnit, consumptionUnit, ""};
+
+        for (int i = 0; i < labels.length; i++) {
+            float x = cx + (i % 2 == 0 ? -columnOffset : columnOffset);
+            float rowCy = firstRow + (i / 2) * rowGap;
+            paint.setTypeface(labelTypeface);
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTextSize(s * 0.04f);
+            paint.setColor(secondaryColor);
+            float labelWidth = paint.measureText(labels[i]);
+            if (labelWidth > maxWidth) {
+                paint.setTextSize(paint.getTextSize() * maxWidth / labelWidth);
+            }
+            canvas.drawText(labels[i], x, rowCy - s * 0.05f, paint);
+            drawValueWithUnit(canvas, x, rowCy + s * 0.048f, values[i], units[i], maxWidth, s, dim);
+        }
+    }
+
+    private static String formatDuration(long elapsedMs) {
+        long totalSeconds = Math.max(0, elapsedMs / 1000L);
+        long hours = totalSeconds / 3600L;
+        long minutes = (totalSeconds % 3600L) / 60L;
+        long seconds = totalSeconds % 60L;
+        if (hours > 0) {
+            return String.format(Locale.FRANCE, "%d:%02d:%02d", hours, minutes, seconds);
+        }
+        return String.format(Locale.FRANCE, "%02d:%02d", minutes, seconds);
+    }
+
+    private float displayValue(ObdPid pid, float value) {
+        if (unitMph) {
+            switch (pid) {
+                case COOLANT:
+                case INTAKE_TEMP:
+                case OIL_TEMP:
+                    return value * 9f / 5f + 32f;
+                case MAP:
+                    return value * KPA_TO_PSI;
+                default:
+                    break;
+            }
+        }
+        return value;
+    }
+
+    private String displayUnit(ObdPid pid) {
+        if (unitMph) {
+            switch (pid) {
+                case COOLANT:
+                case INTAKE_TEMP:
+                case OIL_TEMP:
+                    return getResources().getString(R.string.unit_fahrenheit);
+                case MAP:
+                    return getResources().getString(R.string.unit_psi);
+                default:
+                    break;
+            }
+        }
+        return pid.getUnit();
     }
 
     private void drawValueWithUnit(Canvas canvas, float centerX, float baseline, String value,
@@ -382,11 +519,16 @@ public class DashboardView extends View {
         }
     }
 
-    private static String formatValue(ObdPid pid, float value) {
+    private String formatValue(ObdPid pid, float value) {
         switch (pid) {
             case VOLTAGE:
             case MAF:
+            case FUEL_TRIM_SHORT:
+            case FUEL_TRIM_LONG:
+            case TIMING_ADVANCE:
                 return String.format(Locale.FRANCE, "%.1f", value);
+            case MAP:
+                return unitMph ? String.format(Locale.FRANCE, "%.1f", value) : String.valueOf(Math.round(value));
             default:
                 return String.valueOf(Math.round(value));
         }

@@ -191,7 +191,9 @@ public final class ObdSession {
                 }
             }
             for (ObdPid pid : new ObdPid[]{ObdPid.COOLANT, ObdPid.INTAKE_TEMP, ObdPid.LOAD,
-                    ObdPid.THROTTLE, ObdPid.VOLTAGE, ObdPid.MAF}) {
+                    ObdPid.THROTTLE, ObdPid.VOLTAGE, ObdPid.MAF, ObdPid.MAP,
+                    ObdPid.TIMING_ADVANCE, ObdPid.FUEL_TRIM_SHORT, ObdPid.FUEL_TRIM_LONG,
+                    ObdPid.FUEL_LEVEL}) {
                 if (!pid.isStandardPid() || ObdParser.isPidSupported(mask, pid.getPid())) {
                     slow.add(pid);
                 }

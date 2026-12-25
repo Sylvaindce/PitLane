@@ -43,6 +43,10 @@ public class ObdPollerTest {
         elm.reply("010C", "41 0C 1A F8\r");
         elm.reply("0101", "41 01 82 07 65 00\r");
         elm.reply("03", "43 01 33 44 20 C1 00\r");
+        elm.reply("07", "47 01 71 00 00 00 00\r");
+        elm.reply("0A", "4A 03 00 00 00 00 00\r");
+        elm.reply("0902", "0: 49 02 01 31 44 34 47\r1: 50 30 30 52 35 35\r"
+                + "2: 42 31 32 33 34 35\r3: 36 00 00 00 00 00 00\r");
         Elm327Client client = new Elm327Client(elm.in(), elm.out());
 
         final Deque<ObdPoller.Task> tasks = new ArrayDeque<>();
@@ -77,7 +81,7 @@ public class ObdPollerTest {
                 });
         poller.run();
 
-        assertEquals(Arrays.asList("010C", "0101", "03"), elm.commands);
+        assertEquals(Arrays.asList("010C", "0101", "03", "07", "0A", "0902"), elm.commands);
         assertNotNull(published[0]);
         assertEquals(1726f, published[0].get(ObdPid.RPM), 0.01f);
         assertNull(readError[0]);
@@ -89,6 +93,9 @@ public class ObdPollerTest {
         assertNotNull(report[0].monitors);
         assertEquals(7, report[0].monitors.totalCount);
         assertEquals(7, report[0].monitors.readyCount);
+        assertEquals(Arrays.asList("P0171"), report[0].pendingCodes);
+        assertEquals(Arrays.asList("P0300"), report[0].permanentCodes);
+        assertEquals("1D4GP00R55B123456", report[0].vin);
     }
 
     @Test

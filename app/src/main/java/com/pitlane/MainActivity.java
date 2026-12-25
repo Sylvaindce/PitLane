@@ -6,20 +6,27 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.pitlane.model.CsvLogger;
 import com.pitlane.model.DemoDrive;
+import com.pitlane.model.ObdPid;
+import com.pitlane.model.TripComputer;
 import com.pitlane.model.VehicleData;
 import com.pitlane.obd.ObdSession;
 import com.pitlane.ui.DashboardView;
 import com.pitlane.ui.WearUi;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -29,6 +36,10 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
     private static final String KEY_MAC = "adapter_mac";
     private static final String KEY_NAME = "adapter_name";
     private static final String KEY_MPH = "unit_mph";
+    private static final String KEY_REDLINE = "rpm_redline";
+    private static final String KEY_CSV = "csv_logging";
+    private static final int DEFAULT_REDLINE = 6500;
+    private static final int[] REDLINE_STEPS = {5000, 5500, 6000, 6500, 7000, 7500};
     private static final String STATE_DEMO = "demo";
     private static final String STATE_PAGE = "page";
 
@@ -41,9 +52,14 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
     private static final int MENU_TOGGLE_UNITS = 2;
     private static final int MENU_TOGGLE_DEMO = 3;
     private static final int MENU_DISCONNECT = 4;
+    private static final int MENU_TOGGLE_REDLINE = 5;
+    private static final int MENU_RESET_TRIP = 6;
+    private static final int MENU_TOGGLE_CSV = 7;
 
     private static final long STALE_AFTER_MS = 3000L;
     private static final long DATA_PUBLISH_MS = 100L;
+    private static final long SHIFT_ALERT_INTERVAL_MS = 800L;
+    private static final long CSV_INTERVAL_MS = 1000L;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private DashboardView dashboard;
@@ -57,9 +73,17 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
 
     private ObdSession session;
     private SharedPreferences prefs;
+    private final TripComputer trip = new TripComputer();
     private boolean demoMode;
     private boolean dashboardVisible;
     private boolean unitsMph;
+    private int rpmRedline = DEFAULT_REDLINE;
+    private boolean csvEnabled;
+    private HandlerThread csvThread;
+    private Handler csvHandler;
+    private CsvLogger csvLogger;
+    private long lastCsvLogAt;
+    private long lastShiftAlertAt;
     private int primaryAction = ACTION_OPEN_DEVICES;
     private long lastDataAt;
     private long demoStart;
@@ -70,7 +94,11 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
             if (!demoMode) {
                 return;
             }
-            dashboard.setData(DemoDrive.frame(SystemClock.elapsedRealtime() - demoStart));
+            long now = SystemClock.elapsedRealtime();
+            VehicleData data = DemoDrive.frame(now - demoStart);
+            trip.update(data, now);
+            dashboard.setData(data);
+            maybeShiftAlert(data, now);
             handler.postDelayed(this, DATA_PUBLISH_MS);
         }
     };
@@ -91,6 +119,8 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
         WearUi.enterFullscreen(this);
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         unitsMph = prefs.getBoolean(KEY_MPH, false);
+        rpmRedline = prefs.getInt(KEY_REDLINE, DEFAULT_REDLINE);
+        csvEnabled = prefs.getBoolean(KEY_CSV, false);
         if (savedInstanceState != null) {
             demoMode = savedInstanceState.getBoolean(STATE_DEMO, false);
         }
@@ -106,6 +136,8 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
         buttonDemo = (Button) findViewById(R.id.button_demo);
 
         dashboard.setUnitMph(unitsMph);
+        dashboard.setRedline(rpmRedline);
+        dashboard.setTrip(trip);
         if (savedInstanceState != null) {
             dashboard.setPage(savedInstanceState.getInt(STATE_PAGE, 0), false);
         }
@@ -132,6 +164,10 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
         session.addListener(this);
         unitsMph = prefs.getBoolean(KEY_MPH, false);
         dashboard.setUnitMph(unitsMph);
+        dashboard.setRedline(rpmRedline);
+        if (csvEnabled) {
+            startCsv();
+        }
         handler.removeCallbacks(staleCheck);
         handler.post(staleCheck);
 
@@ -157,6 +193,7 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
     protected void onStop() {
         handler.removeCallbacks(demoTicker);
         handler.removeCallbacks(staleCheck);
+        stopCsv();
         session.removeListener(this);
         super.onStop();
     }
@@ -181,9 +218,75 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
         if (demoMode) {
             return;
         }
-        lastDataAt = SystemClock.elapsedRealtime();
+        long now = SystemClock.elapsedRealtime();
+        lastDataAt = now;
+        trip.update(data, now);
         dashboard.setData(data);
         dashboard.setStale(false);
+        maybeShiftAlert(data, now);
+        logCsv(data, now);
+    }
+
+    private void maybeShiftAlert(VehicleData data, long now) {
+        float rpm = data.get(ObdPid.RPM);
+        if (!Float.isNaN(rpm) && rpm >= rpmRedline
+                && now - lastShiftAlertAt >= SHIFT_ALERT_INTERVAL_MS) {
+            lastShiftAlertAt = now;
+            dashboard.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        }
+    }
+
+    private void logCsv(VehicleData data, long now) {
+        Handler handlerAtStart = csvHandler;
+        CsvLogger logger = csvLogger;
+        if (!csvEnabled || handlerAtStart == null || logger == null
+                || now - lastCsvLogAt < CSV_INTERVAL_MS) {
+            return;
+        }
+        lastCsvLogAt = now;
+        final VehicleData copy = data.copy();
+        final long wallClockMs = System.currentTimeMillis();
+        handlerAtStart.post(() -> {
+            try {
+                logger.append(copy, wallClockMs);
+            } catch (IOException ignored) {
+                // Logging is best-effort; driving data must keep flowing.
+            }
+        });
+    }
+
+    private File csvFile() {
+        File dir = getExternalFilesDir("logs");
+        if (dir == null) {
+            dir = new File(getFilesDir(), "logs");
+        }
+        return new File(dir, "pitlane.csv");
+    }
+
+    private void startCsv() {
+        if (csvHandler != null) {
+            return;
+        }
+        csvLogger = new CsvLogger(csvFile());
+        csvThread = new HandlerThread("csv-logger");
+        csvThread.start();
+        csvHandler = new Handler(csvThread.getLooper());
+        lastCsvLogAt = 0;
+    }
+
+    private void stopCsv() {
+        Handler handlerToStop = csvHandler;
+        HandlerThread threadToStop = csvThread;
+        CsvLogger logger = csvLogger;
+        csvHandler = null;
+        csvThread = null;
+        csvLogger = null;
+        if (handlerToStop != null && logger != null) {
+            handlerToStop.post(logger::close);
+        }
+        if (threadToStop != null) {
+            threadToStop.quitSafely();
+        }
     }
 
     @Override
@@ -293,8 +396,11 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
     private void enterDemo() {
         demoMode = true;
         session.disconnect();
+        trip.reset();
+        dashboard.setTrip(trip);
         dashboard.setData(DemoDrive.frame(0));
         demoStart = SystemClock.elapsedRealtime();
+        lastShiftAlertAt = 0;
         handler.removeCallbacks(demoTicker);
         handler.post(demoTicker);
         renderUi();
@@ -303,6 +409,8 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
     private void exitDemo() {
         demoMode = false;
         handler.removeCallbacks(demoTicker);
+        trip.reset();
+        dashboard.setTrip(trip);
         renderUi();
     }
 
@@ -330,6 +438,12 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
         }
         labels.add(getString(unitsMph ? R.string.menu_units_kmh : R.string.menu_units_mph));
         actions.add(MENU_TOGGLE_UNITS);
+        labels.add(getString(R.string.menu_redline, rpmRedline));
+        actions.add(MENU_TOGGLE_REDLINE);
+        labels.add(getString(R.string.menu_reset_trip));
+        actions.add(MENU_RESET_TRIP);
+        labels.add(getString(csvEnabled ? R.string.menu_csv_on : R.string.menu_csv_off));
+        actions.add(MENU_TOGGLE_CSV);
         labels.add(getString(demo ? R.string.menu_demo_stop : R.string.menu_demo_start));
         actions.add(MENU_TOGGLE_DEMO);
         if (connected) {
@@ -360,6 +474,28 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
                 prefs.edit().putBoolean(KEY_MPH, unitsMph).apply();
                 dashboard.setUnitMph(unitsMph);
                 break;
+            case MENU_TOGGLE_REDLINE:
+                rpmRedline = nextRedline(rpmRedline);
+                prefs.edit().putInt(KEY_REDLINE, rpmRedline).apply();
+                dashboard.setRedline(rpmRedline);
+                break;
+            case MENU_RESET_TRIP:
+                trip.reset();
+                dashboard.setTrip(trip);
+                Toast.makeText(this, R.string.trip_reset_done, Toast.LENGTH_SHORT).show();
+                break;
+            case MENU_TOGGLE_CSV:
+                csvEnabled = !csvEnabled;
+                prefs.edit().putBoolean(KEY_CSV, csvEnabled).apply();
+                if (csvEnabled) {
+                    startCsv();
+                    Toast.makeText(this, getString(R.string.csv_enabled_path, "logs/pitlane.csv"),
+                            Toast.LENGTH_SHORT).show();
+                } else {
+                    stopCsv();
+                    Toast.makeText(this, R.string.csv_disabled, Toast.LENGTH_SHORT).show();
+                }
+                break;
             case MENU_TOGGLE_DEMO:
                 if (demoMode) {
                     exitDemo();
@@ -373,5 +509,14 @@ public class MainActivity extends Activity implements ObdSession.Listener, Dashb
             default:
                 break;
         }
+    }
+
+    private static int nextRedline(int current) {
+        for (int step : REDLINE_STEPS) {
+            if (step > current) {
+                return step;
+            }
+        }
+        return REDLINE_STEPS[0];
     }
 }

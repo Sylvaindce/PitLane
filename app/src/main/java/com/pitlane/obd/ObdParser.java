@@ -41,6 +41,15 @@ public final class ObdParser {
                 return a * 100f / 255f;
             case MAF:
                 return (a * 256 + (data[1] & 0xFF)) / 100f;
+            case MAP:
+                return a;
+            case FUEL_LEVEL:
+                return a * 100f / 255f;
+            case FUEL_TRIM_SHORT:
+            case FUEL_TRIM_LONG:
+                return (a - 128) * 100f / 128f;
+            case TIMING_ADVANCE:
+                return a / 2f - 64f;
             default:
                 return Float.NaN;
         }
@@ -151,13 +160,18 @@ public final class ObdParser {
 
     /** Stored DTCs decoded as P0123-style strings, without duplicates or padding. */
     public static List<String> parseTroubleCodes(String raw) {
+        return parseTroubleCodes(raw, 0x43);
+    }
+
+    /** Pending (07 -> 47) or permanent (0A -> 4A) DTCs; stored codes use the overload above. */
+    public static List<String> parseTroubleCodes(String raw, int service) {
         Set<String> codes = new LinkedHashSet<>();
         for (List<Integer> frame : payloadFrames(parseFrames(raw))) {
-            int service = frame.indexOf(0x43);
-            if (service < 0) {
+            int serviceIndex = frame.indexOf(service);
+            if (serviceIndex < 0) {
                 continue;
             }
-            for (int i = service + 1; i + 1 < frame.size(); i += 2) {
+            for (int i = serviceIndex + 1; i + 1 < frame.size(); i += 2) {
                 int a = frame.get(i);
                 int b = frame.get(i + 1);
                 if (a == 0 && b == 0) {
@@ -167,6 +181,25 @@ public final class ObdParser {
             }
         }
         return new ArrayList<>(codes);
+    }
+
+    /** 17-character VIN from a 0902 answer ("49 02 01 ..." one or more frames), or null. */
+    public static String parseVin(String raw) {
+        StringBuilder vin = new StringBuilder();
+        for (List<Integer> frame : payloadFrames(parseFrames(raw))) {
+            int serviceIndex = frame.indexOf(0x49);
+            if (serviceIndex < 0 || serviceIndex + 1 >= frame.size() || frame.get(serviceIndex + 1) != 0x02) {
+                continue;
+            }
+            // Skip the message index byte after 49 02; keep only VIN characters (A-Z, 0-9).
+            for (int i = serviceIndex + 3; i < frame.size() && vin.length() < 17; i++) {
+                int value = frame.get(i);
+                if ((value >= '0' && value <= '9') || (value >= 'A' && value <= 'Z')) {
+                    vin.append((char) value);
+                }
+            }
+        }
+        return vin.length() == 17 ? vin.toString() : null;
     }
 
     public static String decodeDtc(int a, int b) {

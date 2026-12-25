@@ -1,18 +1,36 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">PitLane</string>
 
     <string name="unit_kmh">km/h</string>
     <string name="unit_mph">mph</string>
+    <string name="unit_fahrenheit">°F</string>
+    <string name="unit_psi">psi</string>
+    <string name="unit_km">km</string>
+    <string name="unit_miles">mi</string>
+    <string name="unit_liter">L</string>
+    <string name="unit_gallon">gal</string>
+    <string name="unit_l_per_100km">L/100km</string>
+    <string name="unit_mpg">mpg</string>
     <string name="status_live">EN DIRECT</string>
     <string name="status_stale">SIGNAL PERDU</string>
     <string name="status_demo">DÉMO</string>
 
     <string name="page_title_rpm">Régime et vitesse</string>
     <string name="page_title_engine">Moteur</string>
-    <string name="cd_page_rpm">Page 1 sur 2 : régime moteur et vitesse.</string>
-    <string name="cd_page_engine">Page 2 sur 2 : températures eau, air et huile, charge, papillon, batterie et débit d\'air.</string>
+    <string name="page_title_sensors">Capteurs</string>
+    <string name="page_title_trip">Trajet</string>
+    <string name="cd_page_rpm" tools:ignore="PluralsCandidate">Page %1$d sur %2$d : régime moteur et vitesse.</string>
+    <string name="cd_page_engine" tools:ignore="PluralsCandidate">Page %1$d sur %2$d : températures eau, air et huile, charge, papillon, batterie et débit d\'air.</string>
+    <string name="cd_page_sensors" tools:ignore="PluralsCandidate">Page %1$d sur %2$d : pression d\'admission, avance, corrections de mélange et carburant.</string>
+    <string name="cd_page_trip" tools:ignore="PluralsCandidate">Page %1$d sur %2$d : distance, carburant, consommation moyenne et durée du trajet.</string>
     <string name="cd_dashboard_hint">Touchez pour le menu, balayez pour changer de page.</string>
+
+    <string name="trip_distance">DISTANCE</string>
+    <string name="trip_fuel">CARBURANT</string>
+    <string name="trip_average">MOYENNE</string>
+    <string name="trip_duration">DURÉE</string>
+    <string name="trip_reset_done">Trajet réinitialisé.</string>
 
     <string name="panel_status_initial">Connectez votre ELM327 Bluetooth.</string>
     <string name="panel_saved_ready">Adaptateur prêt : %1$s</string>
@@ -54,11 +72,17 @@
     <string name="menu_title">PitLane</string>
     <string name="menu_diagnostics">Diagnostics</string>
     <string name="menu_change_adapter">Changer d\'adaptateur</string>
-    <string name="menu_units_kmh">Unités : km/h</string>
-    <string name="menu_units_mph">Unités : mph</string>
+    <string name="menu_units_kmh">Unités : km/h, °C</string>
+    <string name="menu_units_mph">Unités : mph, °F</string>
+    <string name="menu_redline">Alerte régime : %1$d tr/min</string>
+    <string name="menu_reset_trip">Réinitialiser le trajet</string>
+    <string name="menu_csv_on">Journal CSV : activé</string>
+    <string name="menu_csv_off">Journal CSV : désactivé</string>
     <string name="menu_demo_start">Mode démo</string>
     <string name="menu_demo_stop">Quitter le démo</string>
     <string name="menu_disconnect">Déconnecter</string>
+    <string name="csv_enabled_path">Journal CSV activé : %1$s</string>
+    <string name="csv_disabled">Journal CSV désactivé.</string>
     <string name="demo_unavailable">Indisponible en mode démo.</string>
 
     <string name="diag_loading">Lecture des codes…</string>
@@ -75,4 +99,9 @@
     <string name="diag_clear_confirm_msg">Les codes mémorisés et les moniteurs seront réinitialisés. Cela ne répare pas la panne.</string>
     <string name="diag_clear_yes">Effacer</string>
     <string name="diag_not_connected">Non connecté.</string>
+    <string name="diag_pending">Codes en attente :</string>
+    <string name="diag_pending_none">Codes en attente : aucun</string>
+    <string name="diag_permanent">Codes permanents :</string>
+    <string name="diag_permanent_none">Codes permanents : aucun</string>
+    <string name="diag_vin">VIN : %1$s</string>
 </resources>
